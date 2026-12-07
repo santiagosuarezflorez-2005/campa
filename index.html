@@ -67,7 +67,10 @@ td:first-child{font-weight:600;white-space:nowrap}
 .dl span{opacity:.85;font-size:15px}
 .dl a:hover{background:var(--azul)}
 .vt{font-family:var(--head);font-size:20px;margin:28px 0 12px}
-.pdf{display:block;width:100%;height:80vh;min-height:520px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+.pdfv{width:100%}
+.pdfv .pg{width:100%;margin:0 0 12px;border:1px solid var(--line);border-radius:8px;background:#fff;overflow:hidden}
+.pdfv canvas{display:block}
+.pdfmsg{color:var(--ink2);font-size:15px;margin:0}
 .open{margin:10px 0 0;font-size:15px}
 .open a{color:var(--azul)}
 footer{background:var(--vino);color:#fff;text-align:center;padding:44px 20px}
@@ -180,14 +183,14 @@ footer small{display:block;margin-top:10px;opacity:.9;font-size:15px}
 <section id="documentos">
   <div class="wrap">
     <h2>Documentos completos</h2>
-    <p class="lead">Léelos aquí mismo. Si no se ven bien en tu celular, ábrelos en una pestaña nueva.</p>
+    <p class="lead">Léelos aquí mismo, también desde el celular.</p>
 
     <h3 class="vt">Plan de gobierno 2027</h3>
-    <iframe class="pdf" src="plan_de_gobierno.pdf" title="Plan de gobierno 2027"></iframe>
+    <div class="pdfv" data-src="plan_de_gobierno.pdf" role="document" aria-label="Plan de gobierno 2027"></div>
     <p class="open"><a href="plan_de_gobierno.pdf" target="_blank" rel="noopener">Abrir el plan en una pestaña nueva</a></p>
 
     <h3 class="vt">Resultados 2026</h3>
-    <iframe class="pdf" src="resultados%202026.pdf" title="Resultados 2026"></iframe>
+    <div class="pdfv" data-src="resultados%202026.pdf" role="document" aria-label="Resultados 2026"></div>
     <p class="open"><a href="resultados%202026.pdf" target="_blank" rel="noopener">Abrir los resultados en una pestaña nueva</a></p>
   </div>
 </section>
@@ -196,6 +199,76 @@ footer small{display:block;margin-top:10px;opacity:.9;font-size:15px}
   <p>De la imaginación al podio, en equipo.</p>
   <small>Santiago Suárez Florez · Capítulo RAS · Universidad Distrital Francisco José de Caldas</small>
 </footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script>
+(function () {
+  var boxes = document.querySelectorAll('.pdfv');
+  var lib = window.pdfjsLib;
+  function fail(box) {
+    box.innerHTML = '<p class="pdfmsg">No se pudo mostrar el documento aquí. Usa el enlace de abajo para abrirlo.</p>';
+  }
+  if (!lib) { boxes.forEach(fail); return; }
+  lib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+  boxes.forEach(function (box) {
+    box.innerHTML = '<p class="pdfmsg">Cargando documento…</p>';
+    var pdf = null, io = null, lastW = 0, wraps = [];
+
+    function renderInto(wrap) {
+      if (!pdf || wrap.dataset.done === '1') { return; }
+      wrap.dataset.done = '1';
+      var num = parseInt(wrap.dataset.n, 10);
+      pdf.getPage(num).then(function (page) {
+        var w = wrap.clientWidth || box.clientWidth;
+        var base = page.getViewport({ scale: 1 });
+        var dpr = Math.min(window.devicePixelRatio || 1, 2);
+        var vp = page.getViewport({ scale: (w / base.width) * dpr });
+        var canvas = wrap.querySelector('canvas');
+        if (!canvas) { canvas = document.createElement('canvas'); wrap.appendChild(canvas); }
+        canvas.width = vp.width;
+        canvas.height = vp.height;
+        canvas.style.width = w + 'px';
+        canvas.style.height = (vp.height / dpr) + 'px';
+        return page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
+      }).catch(function () { wrap.dataset.done = ''; });
+    }
+
+    function observeAll() {
+      if (io) { io.disconnect(); }
+      io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (e) { if (e.isIntersecting) { renderInto(e.target); } });
+      }, { rootMargin: '700px 0px' });
+      wraps.forEach(function (w) { io.observe(w); });
+    }
+
+    lib.getDocument(box.dataset.src).promise.then(function (doc) {
+      pdf = doc;
+      return doc.getPage(1);
+    }).then(function (first) {
+      var v = first.getViewport({ scale: 1 });
+      box.innerHTML = '';
+      for (var i = 1; i <= pdf.numPages; i++) {
+        var wrap = document.createElement('div');
+        wrap.className = 'pg';
+        wrap.dataset.n = i;
+        wrap.style.aspectRatio = v.width + ' / ' + v.height;
+        box.appendChild(wrap);
+        wraps.push(wrap);
+      }
+      lastW = box.clientWidth;
+      observeAll();
+    }).catch(function () { fail(box); });
+
+    window.addEventListener('resize', function () {
+      if (!pdf || Math.abs(box.clientWidth - lastW) < 2) { return; }
+      lastW = box.clientWidth;
+      wraps.forEach(function (w) { w.dataset.done = ''; });
+      observeAll();
+    });
+  });
+})();
+</script>
 
 </body>
 </html>
